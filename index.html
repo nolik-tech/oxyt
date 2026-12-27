@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>для тя</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 38%, #2a0914 0%, #0d0307 65%, #050103 100%);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #ffd6e2;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Экран-заглушка */
+    .gate {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      padding: 24px;
+      background: radial-gradient(circle at 50% 42%, rgba(68, 14, 32, 0.96) 0%, rgba(14, 4, 8, 0.98) 70%, #050103 100%);
+      transition: opacity 0.55s ease, visibility 0.55s ease;
+    }
+    .gate.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .gate-badge {
+      font-size: clamp(24px, 5vw, 34px);
+      letter-spacing: 0.04em;
+      text-shadow: 0 0 22px rgba(255, 92, 141, 0.65);
+    }
+    .gate-sub {
+      font-size: 13px;
+      color: rgba(255, 214, 226, 0.72);
+      text-align: center;
+    }
+    .open-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 143, 177, 0.65);
+      background: linear-gradient(135deg, rgba(255, 64, 118, 0.35), rgba(140, 18, 58, 0.45));
+      color: #ffe6ee;
+      font-family: inherit;
+      font-size: 16px;
+      letter-spacing: 0.08em;
+      padding: 14px 36px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 0 28px rgba(255, 64, 118, 0.35);
+      transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    .open-btn:hover {
+      transform: translateY(-1px) scale(1.03);
+      box-shadow: 0 0 36px rgba(255, 92, 141, 0.6);
+      background: linear-gradient(135deg, rgba(255, 78, 130, 0.55), rgba(168, 22, 70, 0.65));
+    }
+    .open-btn:active { transform: scale(0.97); }
+
+    /* Сцена анимации */
+    .header {
+      position: fixed;
+      top: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: clamp(20px, 3.2vw, 30px);
+      letter-spacing: 0.06em;
+      text-shadow: 0 0 18px rgba(255, 75, 125, 0.7);
+      pointer-events: none;
+      white-space: nowrap;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+    }
+    .header.visible { opacity: 1; }
+    .footer-note {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 12px;
+      color: rgba(255, 198, 216, 0.65);
+      letter-spacing: 0.08em;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.8s ease 0.8s;
+    }
+    .footer-note.visible { opacity: 1; }
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1em;
+      margin-left: 4px;
+      background: #ff8fb1;
+      vertical-align: -0.1em;
+      animation: blink 0.9s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+  </style>
+</head>
+<body>
+  <div class="gate" id="gate">
+    <div class="gate-badge">для тя 🌸</div>
+    <div class="gate-sub">тебя ждёт маленькая открытка</div>
+    <button class="open-btn" id="openBtn" type="button">открыть</button>
+  </div>
+
+  <div class="header" id="header"><span id="typed"></span><span class="cursor"></span></div>
+  <div class="footer-note" id="footerNote">с любовью</div>
+  <canvas id="c"></canvas>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const gate = document.getElementById('gate');
+    const openBtn = document.getElementById('openBtn');
+    const header = document.getElementById('header');
+    const footerNote = document.getElementById('footerNote');
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const typedEl = document.getElementById('typed');
+
+    const titleText = 'для тебя:';
+    let w, h, dpr;
+    let started = false;
+    let startTime = 0;
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      w = canvas.clientWidth = window.innerWidth;
+      h = canvas.clientHeight = window.innerHeight;
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    const rosePoints = [];
+    const stemPoints = [];
+
+    const layers = 18;
+    for (let l = 0; l < layers; l++) {
+      const t = l / (layers - 1);
+      const petals = 5 + Math.floor(t * 4);
+      const radiusBase = 18 + Math.pow(t, 0.85) * 105;
+      const heightOffset = -65 + t * 55;
+
+      for (let p = 0; p < petals; p++) {
+        const baseAngle = (p / petals) * Math.PI * 2 + l * 0.55;
+        for (let u = 0; u <= 1; u += 0.08) {
+          for (let v = -1; v <= 1; v += 0.16) {
+            const cup = Math.sin(u * Math.PI);
+            const angle = baseAngle + v * 0.55 * cup;
+            const r = radiusBase * (0.35 + 0.65 * u) * (1 - 0.18 * v * v);
+            const x = Math.cos(angle) * r;
+            const z = Math.sin(angle) * r;
+            const y = heightOffset - cup * (28 + t * 24) + Math.abs(v) * 10 * u;
+            const shade = 0.35 + 0.65 * u;
+            rosePoints.push({ x, y, z, shade, phase: Math.random() * 6.28 });
+          }
+        }
+      }
+    }
+
+    for (let i = 0; i <= 140; i++) {
+      const s = i / 140;
+      const y = -45 + s * 255;
+      const x = Math.sin(s * Math.PI * 1.15) * 24 + (Math.random() - 0.5) * 4;
+      const z = Math.cos(s * Math.PI * 0.8) * 14 + (Math.random() - 0.5) * 4;
+      stemPoints.push({ x, y, z, s, kind: 'stem' });
+    }
+
+    function addLeaf(sPos, side) {
+      const y0 = -45 + sPos * 255;
+      const x0 = Math.sin(sPos * Math.PI * 1.15) * 24;
+      const z0 = Math.cos(sPos * Math.PI * 0.8) * 14;
+      for (let u = 0; u <= 1; u += 0.07) {
+        const width = Math.sin(u * Math.PI) * 34;
+        for (let v = -1; v <= 1; v += 0.2) {
+          const x = x0 + side * (u * 78 + 8);
+          const y = y0 + v * width * 0.45 - Math.sin(u * Math.PI) * 14;
+          const z = z0 + Math.cos(u * Math.PI) * 12;
+          stemPoints.push({ x, y, z, s: sPos, kind: 'leaf' });
+        }
+      }
+    }
+    addLeaf(0.38, 1);
+    addLeaf(0.62, -1);
+
+    const dust = Array.from({ length: 70 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.8 + Math.random() * 2.2,
+      speed: 0.0004 + Math.random() * 0.0008,
+      alpha: 0.15 + Math.random() * 0.45
+    }));
+
+    function project(x, y, z, yaw, scale, cx, cy) {
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const rx = x * cosY - z * sinY;
+      const rz = x * sinY + z * cosY;
+      const pitch = 0.28;
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+      const ry = y * cosP - rz * sinP;
+      const fz = y * sinP + rz * cosP + 420;
+      const k = (380 / fz) * scale;
+      return { sx: cx + rx * k, sy: cy + ry * k, depth: fz, k };
+    }
+
+    function frame(now) {
+      ctx.clearRect(0, 0, w, h);
+
+      for (const d of dust) {
+        d.y -= d.speed * 16;
+        if (d.y < -0.05) { d.y = 1.05; d.x = Math.random(); }
+        ctx.fillStyle = `rgba(255, 150, 185, ${d.alpha})`;
+        ctx.beginPath();
+        ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (started) {
+        const elapsed = (now - startTime) / 1000;
+        const cycle = elapsed % 15;
+
+        const chars = Math.min(titleText.length, Math.floor(elapsed * 7));
+        typedEl.textContent = titleText.slice(0, chars);
+
+        let bloom = Math.min(1, Math.max(0, (cycle - 0.5) / 4.2));
+        bloom = 1 - Math.pow(1 - bloom, 3);
+        const dissolve = cycle > 11.2 ? Math.min(1, (cycle - 11.2) / 3.2) : 0;
+
+        const cx = w * 0.5;
+        const cy = h * 0.47;
+        const scale = Math.min(w, h) / 460;
+        const yaw = elapsed * 0.55;
+
+        const drawList = [];
+        const stemProgress = Math.min(1, bloom * 1.25);
+
+        for (const p of stemPoints) {
+          if (p.kind === 'stem' && p.s > stemProgress) continue;
+          if (p.kind === 'leaf' && stemProgress < 0.55) continue;
+          const jitter = dissolve * (Math.sin(p.y * 0.2 + elapsed * 3) * 55);
+          const pr = project(p.x + jitter, p.y - dissolve * 70, p.z, yaw, scale, cx, cy);
+          const alpha = (1 - dissolve) * (p.kind === 'leaf' ? 0.72 : 0.88);
+          const color = p.kind === 'leaf'
+            ? `rgba(62, 185, 108, ${alpha})`
+            : `rgba(46, 148, 86, ${alpha})`;
+          drawList.push({ depth: pr.depth, sx: pr.sx, sy: pr.sy, r: Math.max(1.2, 2.3 * pr.k), color });
+        }
+
+        for (const p of rosePoints) {
+          const spread = 0.25 + 0.75 * bloom;
+          const driftX = dissolve * Math.cos(p.phase + elapsed) * 85;
+          const driftY = dissolve * (-95 - Math.sin(p.phase) * 40);
+          const pr = project(p.x * spread + driftX, p.y * spread + driftY, p.z * spread, yaw, scale, cx, cy);
+          const alpha = (1 - dissolve) * (0.45 + 0.55 * p.shade);
+          const red = Math.round(165 + 90 * p.shade);
+          const green = Math.round(20 + 48 * p.shade * p.shade);
+          const blue = Math.round(45 + 55 * p.shade * p.shade);
+          drawList.push({
+            depth: pr.depth,
+            sx: pr.sx,
+            sy: pr.sy,
+            r: Math.max(1.4, (2.2 + p.shade * 1.8) * pr.k),
+            color: `rgba(${red}, ${green}, ${blue}, ${alpha})`
+          });
+        }
+
+        drawList.sort((a, b) => b.depth - a.depth);
+
+        ctx.save();
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = 'rgba(255, 45, 95, 0.45)';
+        for (const item of drawList) {
+          ctx.fillStyle = item.color;
+          ctx.beginPath();
+          ctx.arc(item.sx, item.sy, item.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      requestAnimationFrame(frame);
+    }
+
+    openBtn.addEventListener('click', () => {
+      if (tg && tg.HapticFeedback) {
+        tg.HapticFeedback.impactOccurred('medium');
+      }
+      gate.classList.add('hidden');
+      header.classList.add('visible');
+      footerNote.classList.add('visible');
+      started = true;
+      startTime = performance.now();
+    });
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
